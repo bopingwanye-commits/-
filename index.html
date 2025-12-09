@@ -1,0 +1,241 @@
+
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>面接練習ツール</title>
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f5f5f5;
+      margin: 0;
+      padding: 0;
+    }
+    .container {
+      max-width: 800px;
+      margin: 40px auto;
+      padding: 24px;
+      background: #ffffff;
+      border-radius: 16px;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
+      text-align: center;
+    }
+    h1 {
+      margin-top: 0;
+      font-size: 24px;
+    }
+    .question-box {
+      margin: 24px 0;
+      padding: 16px 20px;
+      border-radius: 12px;
+      background: #fafafa;
+      border: 1px solid #e0e0e0;
+      min-height: 80px;
+      font-size: 18px;
+      line-height: 1.6;
+      white-space: pre-line;
+    }
+    .status {
+      font-size: 14px;
+      color: #666;
+      margin-bottom: 16px;
+    }
+    .buttons {
+      display: flex;
+      justify-content: center;
+      gap: 12px;
+      margin-top: 8px;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 10px 20px;
+      border-radius: 999px;
+      border: none;
+      font-size: 15px;
+      cursor: pointer;
+      background: #4a90e2;
+      color: #fff;
+      transition: transform 0.1s ease, box-shadow 0.1s ease, opacity 0.1s ease;
+      box-shadow: 0 4px 10px rgba(0, 0, 0, 0.12);
+    }
+    button.secondary {
+      background: #9e9e9e;
+    }
+    button:disabled {
+      opacity: 0.5;
+      cursor: default;
+      box-shadow: none;
+    }
+    button:not(:disabled):hover {
+      transform: translateY(-1px);
+      box-shadow: 0 6px 14px rgba(0, 0, 0, 0.2);
+    }
+    .notice {
+      font-size: 13px;
+      color: #888;
+      margin-top: 8px;
+      min-height: 1.2em;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>面接練習ツール</h1>
+    <p>
+      「面接スタート」を押すと、質問がランダムな順番で音声付きで出題されます。<br>
+      答え終わったら「回答終了（次の質問へ）」を押してください。
+    </p>
+
+    <div class="status" id="status">まだ面接は開始していません。</div>
+
+    <div class="question-box" id="questionBox">
+      「面接スタート」ボタンを押すと、質問がランダムな順番で出題されます。
+    </div>
+
+    <div class="buttons">
+      <button id="startBtn">面接スタート</button>
+      <button id="nextBtn" style="display:none;">回答終了（次の質問へ）</button>
+      <button id="repeatBtn" class="secondary" style="display:none;">もう一度質問を聞く</button>
+    </div>
+
+    <div class="notice" id="notice"></div>
+  </div>
+
+  <script>
+    // ==== 質問一覧 ====
+    const questions = [
+      "自己紹介をしてください。",
+      "転職を考えたきっかけ、なぜACEに入社したか。",
+      "現所属で何をしているか。（今Qのミッション）",
+      "人からどんな人と思われているか。それはなぜか。",
+      "自分の弱み、苦手なこと。それを改善するアクション。",
+      "どういうときに一番テンションがあがるか。",
+      "過去しんどい、きつかったこと。",
+      "引き続きACE（CA）で働きたい理由。",
+      "中長期のキャリア、野望。",
+      "ACEの課題、足りない部分。",
+      "大さんおよび上長から求められていること。",
+      "新卒一年目は何をしていたのか？ なぜそこに入りたいと思ったのか？",
+      "あなたの強みは何ですか？",
+      "どうやってミッションを達成していますか？"
+    ];
+
+    let shuffledQuestions = [];
+    let currentIndex = -1;
+
+    const questionBox = document.getElementById("questionBox");
+    const statusEl = document.getElementById("status");
+    const startBtn = document.getElementById("startBtn");
+    const nextBtn = document.getElementById("nextBtn");
+    const repeatBtn = document.getElementById("repeatBtn");
+    const noticeEl = document.getElementById("notice");
+
+    // ==== 音声（Web Speech API） ====
+    let selectedVoice = null;
+
+    function selectJapaneseVoice() {
+      if (!("speechSynthesis" in window)) return;
+      const voices = window.speechSynthesis.getVoices();
+      if (!voices || voices.length === 0) return;
+
+      const jaVoices = voices.filter(v => v.lang && v.lang.startsWith("ja"));
+      if (jaVoices.length === 0) {
+        selectedVoice = null;
+        return;
+      }
+
+      // できるだけ自然そうな名前を優先
+      const preferred = jaVoices.find(v =>
+        /natural|Google|Microsoft|female|女/gi.test(v.name)
+      );
+      selectedVoice = preferred || jaVoices[0];
+
+      noticeEl.textContent = `使用ボイス: ${selectedVoice.name || "日本語ボイス"}`;
+    }
+
+    if ("speechSynthesis" in window) {
+      selectJapaneseVoice();
+      window.speechSynthesis.addEventListener("voiceschanged", selectJapaneseVoice);
+    }
+
+    function speakQuestion(text) {
+      if (!("speechSynthesis" in window)) {
+        noticeEl.textContent = "※このブラウザでは音声再生が使えません。テキストだけで練習してください。";
+        return;
+      }
+
+      window.speechSynthesis.cancel();
+
+      const utterance = new SpeechSynthesisUtterance(text);
+      utterance.lang = "ja-JP";
+
+      // ちょっとゆっくり・ピッチ少し高めで自然寄りに
+      utterance.rate = 0.95;
+      utterance.pitch = 1.05;
+
+      if (selectedVoice) {
+        utterance.voice = selectedVoice;
+        noticeEl.textContent = `使用ボイス: ${selectedVoice.name}`;
+      } else {
+        noticeEl.textContent = "使用ボイス: ブラウザ標準";
+      }
+
+      window.speechSynthesis.speak(utterance);
+    }
+
+    // ==== 質問をシャッフル（全問出題） ====
+    function shuffleQuestions() {
+      shuffledQuestions = questions
+        .map(q => ({ value: q, sortKey: Math.random() }))
+        .sort((a, b) => a.sortKey - b.sortKey)
+        .map(obj => obj.value);
+      currentIndex = -1;
+    }
+
+    function showNextQuestion() {
+      currentIndex++;
+
+      if (currentIndex < shuffledQuestions.length) {
+        const qText = shuffledQuestions[currentIndex];
+        questionBox.textContent = "Q" + (currentIndex + 1) + "： " + qText;
+        statusEl.textContent = "質問 " + (currentIndex + 1) + " / " + shuffledQuestions.length;
+        speakQuestion(qText);
+        repeatBtn.style.display = "inline-block";
+      } else {
+        questionBox.textContent = "お疲れさまでした！全ての質問が終了しました。";
+        statusEl.textContent = "";
+        nextBtn.style.display = "none";
+        repeatBtn.style.display = "none";
+
+        startBtn.textContent = "もう一度最初から練習する";
+        startBtn.style.display = "inline-block";
+      }
+    }
+
+    // ==== ボタンイベント ====
+    startBtn.addEventListener("click", () => {
+      shuffleQuestions();
+      startBtn.style.display = "none";
+      nextBtn.style.display = "inline-block";
+      showNextQuestion();
+    });
+
+    nextBtn.addEventListener("click", () => {
+      showNextQuestion();
+    });
+
+    repeatBtn.addEventListener("click", () => {
+      if (currentIndex >= 0 && currentIndex < shuffledQuestions.length) {
+        speakQuestion(shuffledQuestions[currentIndex]);
+      }
+    });
+
+    // ページ離脱時に読み上げ停止
+    window.addEventListener("beforeunload", () => {
+      if ("speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    });
+  </script>
+</body>
+</html>
